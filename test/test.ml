@@ -486,15 +486,24 @@ let test_model_ids_no_regression () =
 
 let test_llm_provider_usage_metadata_combines_openrouter_costs () =
   let usage_of ~cost ~upstream_inference_cost =
+    (* Built from OpenRouter's usage JSON, so the test does not depend on the
+       fields of the SDK's metadata record. *)
+    let float_field name = function
+      | Some v -> [ name, `Float v ]
+      | None -> []
+    in
+    let json : Yojson.Basic.t =
+      `Assoc
+        ([
+           "prompt_tokens_details", `Assoc [ "cached_tokens", `Int 7; "cache_write_tokens", `Int 11 ];
+           "completion_tokens_details", `Assoc [ "reasoning_tokens", `Int 13 ];
+           "cost_details", `Assoc (float_field "upstream_inference_cost" upstream_inference_cost);
+         ]
+        @ float_field "cost" cost)
+    in
     let metadata =
       Ai_provider.Provider_options.set Ai_provider_openrouter.Convert_usage.Openrouter_usage
-        {
-          Ai_provider_openrouter.Convert_usage.cache_read_tokens = 7;
-          cache_write_tokens = 11;
-          reasoning_tokens = 13;
-          cost;
-          upstream_inference_cost;
-        }
+        Ai_provider_openrouter.Convert_usage.(to_metadata (openrouter_usage_of_json json))
         Ai_provider.Provider_options.empty
     in
     Llm_provider.usage_metadata Llm_provider.Openrouter (Some metadata)
