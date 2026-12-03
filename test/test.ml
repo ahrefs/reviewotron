@@ -494,7 +494,7 @@ let test_llm_provider_usage_metadata_combines_openrouter_costs () =
           "prompt_tokens_details", `Assoc [ "cached_tokens", `Int 7; "cache_write_tokens", `Int 11 ];
           "completion_tokens_details", `Assoc [ "reasoning_tokens", `Int 13 ];
           "cost", `Float cost;
-          "cost_details", `Assoc [ "upstream_inference_cost", `Float upstream_inference_cost ];
+          "cost_details", `Assoc [ "upstream_inference_cost", upstream_inference_cost ];
         ]
     in
     let metadata =
@@ -504,14 +504,17 @@ let test_llm_provider_usage_metadata_combines_openrouter_costs () =
     in
     Llm_provider.usage_metadata Llm_provider.Openrouter (Some metadata)
   in
-  let usage = usage_of ~cost:0.02 ~upstream_inference_cost:0.5 in
+  let usage = usage_of ~cost:0.02 ~upstream_inference_cost:(`Float 0.5) in
   (check int) "cache read" 7 usage.cache_read;
   (check int) "cache write" 11 usage.cache_write;
   (* Without BYOK, OpenRouter repeats the full charge as the upstream cost (seen
      live: cost 0.0000257, upstream_inference_cost 0.0000257). *)
   (check (option (float 1e-9)))
-    "non-BYOK charge is not doubled" (Some 0.0000257) (usage_of ~cost:0.0000257 ~upstream_inference_cost:0.0000257).cost;
+    "non-BYOK charge is not doubled" (Some 0.0000257)
+    (usage_of ~cost:0.0000257 ~upstream_inference_cost:(`Float 0.0000257)).cost;
   (check (option (float 1e-9))) "BYOK reports the provider charge" (Some 0.5) usage.cost;
+  (check (option (float 1e-9)))
+    "charge without an upstream cost" (Some 0.02) (usage_of ~cost:0.02 ~upstream_inference_cost:`Null).cost;
   let anthropic =
     Llm_provider.usage_metadata Llm_provider.Anthropic
       (Some
