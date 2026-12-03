@@ -486,28 +486,35 @@ let test_model_ids_no_regression () =
 
 let test_llm_provider_usage_metadata_combines_openrouter_costs () =
   let usage_of ~cost ~upstream_inference_cost =
+    (* Built from OpenRouter's usage JSON, so the test does not depend on the
+       fields of the SDK's metadata record. *)
+    let json : Yojson.Basic.t =
+      `Assoc
+        [
+          "prompt_tokens_details", `Assoc [ "cached_tokens", `Int 7; "cache_write_tokens", `Int 11 ];
+          "completion_tokens_details", `Assoc [ "reasoning_tokens", `Int 13 ];
+          "cost", `Float cost;
+          "cost_details", `Assoc [ "upstream_inference_cost", upstream_inference_cost ];
+        ]
+    in
     let metadata =
       Ai_provider.Provider_options.set Ai_provider_openrouter.Convert_usage.Openrouter_usage
-        {
-          Ai_provider_openrouter.Convert_usage.cache_read_tokens = 7;
-          cache_write_tokens = 11;
-          reasoning_tokens = 13;
-          cost;
-          upstream_inference_cost;
-        }
+        Ai_provider_openrouter.Convert_usage.(to_metadata (openrouter_usage_of_json json))
         Ai_provider.Provider_options.empty
     in
     Llm_provider.usage_metadata Llm_provider.Openrouter (Some metadata)
   in
-  let usage = usage_of ~cost:(Some 0.02) ~upstream_inference_cost:(Some 0.5) in
+  let usage = usage_of ~cost:0.02 ~upstream_inference_cost:(`Float 0.5) in
   (check int) "cache read" 7 usage.cache_read;
   (check int) "cache write" 11 usage.cache_write;
   (* Without BYOK, OpenRouter repeats the full charge as the upstream cost (seen
      live: cost 0.0000257, upstream_inference_cost 0.0000257). *)
   (check (option (float 1e-9)))
     "non-BYOK charge is not doubled" (Some 0.0000257)
-    (usage_of ~cost:(Some 0.0000257) ~upstream_inference_cost:(Some 0.0000257)).cost;
+    (usage_of ~cost:0.0000257 ~upstream_inference_cost:(`Float 0.0000257)).cost;
   (check (option (float 1e-9))) "BYOK reports the provider charge" (Some 0.5) usage.cost;
+  (check (option (float 1e-9)))
+    "charge without an upstream cost" (Some 0.02) (usage_of ~cost:0.02 ~upstream_inference_cost:`Null).cost;
   let anthropic =
     Llm_provider.usage_metadata Llm_provider.Anthropic
       (Some
