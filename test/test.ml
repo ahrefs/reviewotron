@@ -706,8 +706,8 @@ let test_config_review_plugins_defaults () =
   (check int) "always_analyze_vuln_classes default empty" 0
     (List.length config.review_plugins.security.always_analyze_vuln_classes);
   (match config.review_plugins.security.analysis_effort with
-  | Some Config_types.Effort.Medium -> ()
-  | Some Config_types.Effort.Low | Some High | Some Xhigh | None -> fail "expected medium analysis effort by default");
+  | Some Config_types.Effort.Xhigh -> ()
+  | Some Config_types.Effort.Low | Some Medium | Some High | None -> fail "expected xhigh analysis effort by default");
   (check bool) "decision triage follows the provider" true
     (Option.is_none config.review_plugins.security.decision_triage);
   (check bool) "decision triage threshold follows the model" true
@@ -1025,7 +1025,7 @@ let test_security_analysis_effort_missing_vs_null () =
     (Config_types.config_of_json (Jsonkit.of_string json)).review_plugins.security.analysis_effort
     |> Option.map Config_types.Effort.to_string
   in
-  (check (option string)) "missing key" (Some "medium") (effort {|{"review_plugins":{"security":{"enabled":true}}}|});
+  (check (option string)) "missing key" (Some "xhigh") (effort {|{"review_plugins":{"security":{"enabled":true}}}|});
   (check (option string))
     "explicit null" None
     (effort {|{"review_plugins":{"security":{"enabled":true,"analysis_effort":null}}}|})
@@ -1040,6 +1040,7 @@ let test_security_plugin_config_roundtrip () =
       analysis_model_tier = Standard;
       analysis_effort = Some Config_types.Effort.Medium;
       validator_model_tier = Strong;
+      validator_effort = Some Config_types.Effort.Medium;
       confidence_threshold = High;
       decision_triage = Some Route;
       decision_triage_threshold = None;
@@ -1219,7 +1220,7 @@ let rec schema_requires_property ~property = function
   | `Bool _ | `Float _ | `Int _ | `Null | `String _ -> false
 
 let test_anthropic_structured_output_schemas_compatible () =
-  let security_validator_schema = (Validator_agent.config ~model_tier:Standard).output_schema in
+  let security_validator_schema = (Validator_agent.config ~model_tier:Standard ~effort:None).output_schema in
   let schemas : (string * Yojson.Basic.t) list =
     [
       "general_review", Review_types.review_output_jsonschema;
@@ -1238,7 +1239,7 @@ let test_anthropic_structured_output_schemas_compatible () =
     fail (Printf.sprintf "generated structured output schemas violate Anthropic constraints:\n%s" issue_preview)
 
 let test_security_validator_schema_requires_proof_key () =
-  let cfg = Validator_agent.config ~model_tier:Standard in
+  let cfg = Validator_agent.config ~model_tier:Standard ~effort:None in
   (check bool) "validator schema requires proof key" true
     (schema_requires_property ~property:"proof_by_construction" cfg.output_schema)
 
@@ -2113,13 +2114,13 @@ let test_general_scout_build_input_order () =
   (check bool) "no file contents section" false (Devkit.Stre.exists input "File Contents")
 
 let test_general_scout_config_security_covered () =
-  let cfg = General_scout_agent.config ~model_tier:Standard ~security_covered_elsewhere:true in
+  let cfg = General_scout_agent.config ~model_tier:Standard ~effort:None ~security_covered_elsewhere:true in
   (check string) "name" "general_scout" cfg.name;
   (check int) "max_steps" 1 cfg.max_steps;
   (check bool) "suppresses security leads" true (Devkit.Stre.exists cfg.system_prompt "do not duplicate it")
 
 let test_general_scout_config_security_not_covered () =
-  let cfg = General_scout_agent.config ~model_tier:Standard ~security_covered_elsewhere:false in
+  let cfg = General_scout_agent.config ~model_tier:Standard ~effort:None ~security_covered_elsewhere:false in
   (check string) "name" "general_scout" cfg.name;
   (check bool) "allows security leads" true (Devkit.Stre.exists cfg.system_prompt "category \"security\"")
 
@@ -2233,14 +2234,13 @@ let test_general_deep_reviewer_build_input_a_dir_key_not_overstripped () =
   (check bool) "lead b/a/foo.ml matches key a/foo.ml" true (Devkit.Stre.exists input "CONTENTS_OF_A_FOO")
 
 let test_general_deep_reviewer_config_default () =
-  let cfg = General_deep_reviewer_agent.config ~model_tier:Strong ~system_prompt_override:None in
+  let cfg = General_deep_reviewer_agent.config ~model_tier:Strong ~effort:None ~system_prompt_override:None in
   (check string) "name" "general_deep_review" cfg.name;
   (check int) "max_steps" 1 cfg.max_steps;
-  (check (option int)) "thinking budget" (Some 4096) cfg.thinking_budget;
   (check bool) "uses normative prompt" true (Devkit.Stre.exists cfg.system_prompt "deep code reviewer")
 
 let test_general_deep_reviewer_config_override () =
-  let cfg = General_deep_reviewer_agent.config ~model_tier:Strong ~system_prompt_override:(Some "X") in
+  let cfg = General_deep_reviewer_agent.config ~model_tier:Strong ~effort:None ~system_prompt_override:(Some "X") in
   (check string) "name" "general_deep_review" cfg.name;
   (check string) "override replaces prompt wholesale" "X" cfg.system_prompt
 
@@ -9203,15 +9203,41 @@ let test_provider_options_carries_native_anthropic_effort () =
         | None -> fail "expected native Anthropic effort"))
     Config_types.Effort.[ Low; Medium; High; Xhigh ]
 
-let test_provider_options_omits_unsupported_anthropic_effort () =
+let test_provider_options_omits_effort_for_unknown_model () =
+  let po =
+    Agent_runner.build_provider_options ~provider:Llm_provider.Anthropic ~model_id:"claude-custom"
+      (mk_agent_config ~effort:Config_types.Effort.Medium ())
+  in
+  (check bool) "custom model" true (Option.is_none (Ai_provider_anthropic.Anthropic_options.of_provider_options po))
+
+let test_provider_options_effort_becomes_manual_budget () =
+  let po =
+    Agent_runner.build_provider_options ~provider:Llm_provider.Anthropic ~model_id:"claude-haiku-4-5-20251001"
+      (mk_agent_config ~effort:Config_types.Effort.Xhigh ())
+  in
+  match Ai_provider_anthropic.Anthropic_options.of_provider_options po with
+  | Some { thinking = Some (Enabled _); _ } -> ()
+  | Some { thinking = Some (Adaptive _ | Disabled | Between_tools) | None; _ } | None ->
+    fail "expected a manual thinking budget"
+
+let test_default_agent_configs_think_at_xhigh () =
+  let general = Config_types.default_general_plugin_config in
+  let security = Config_types.default_security_plugin_config in
   List.iter
-    (fun model_id ->
-      let po =
-        Agent_runner.build_provider_options ~provider:Llm_provider.Anthropic ~model_id
-          (mk_agent_config ~effort:Config_types.Effort.Medium ())
-      in
-      (check bool) model_id true (Option.is_none (Ai_provider_anthropic.Anthropic_options.of_provider_options po)))
-    [ "claude-haiku-4-5-20251001"; "claude-custom" ]
+    (fun (cfg : Agent_runner.agent_config) ->
+      (check (option int)) (cfg.name ^ " has no budget") None cfg.thinking_budget;
+      let po = Agent_runner.build_provider_options ~provider:Llm_provider.Anthropic ~model_id:"claude-sonnet-5-5" cfg in
+      match Ai_provider_anthropic.Anthropic_options.of_provider_options po with
+      | Some { thinking = Some (Adaptive _); effort = Some Xhigh; _ } -> ()
+      | Some _ | None -> failf "expected adaptive xhigh thinking for %s" cfg.name)
+    [
+      General_scout_agent.config ~model_tier:Standard ~effort:general.scout_effort ~security_covered_elsewhere:false;
+      General_deep_reviewer_agent.config ~model_tier:Strong ~effort:general.deep_reviewer_effort
+        ~system_prompt_override:None;
+      General_review_plugin.build_agent_config ~effort:general.deep_reviewer_effort ~system_prompt:"unused";
+      General_validator_agent.config ~effort:general.validator_effort;
+      Validator_agent.config ~model_tier:Standard ~effort:security.validator_effort;
+    ]
 
 let test_provider_options_omits_thinking_for_custom_model () =
   let cfg = mk_agent_config ~thinking_budget:4096 () in
@@ -9395,17 +9421,6 @@ let test_openrouter_budgets_match_anthropic_effort () =
       | None | Some _ -> failf "expected OpenRouter reasoning.effort for %s" label)
     Ai_provider_openrouter.Openrouter_options.
       [ "scout", 2048, Low; "general review", 4096, Medium; "deep reviewer", 4096, Medium ]
-
-(** The general review agent must opt into Anthropic extended thinking.
-    This is what gives the model a real reasoning channel instead of leaking
-    reasoning into the posted [message]. *)
-let test_general_review_agent_config_enables_thinking () =
-  let cfg = General_review_plugin.build_agent_config ~system_prompt:"unused" in
-  match cfg.thinking_budget with
-  | None -> fail "expected general_review agent to enable thinking_budget"
-  | Some n ->
-    (check bool) "general_review thinking budget >= 4096" true (n >= 4096);
-    (check string) "agent name preserved" "general_review" cfg.name
 
 module General_plugin_agent_runner = struct
   let outputs : (string * Yojson.Basic.t) list ref = ref []
@@ -10545,8 +10560,11 @@ let () =
             test_provider_options_uses_adaptive_thinking_when_required;
           test_case "provider_options carries native Anthropic effort" `Quick
             test_provider_options_carries_native_anthropic_effort;
-          test_case "provider_options omits unsupported Anthropic effort" `Quick
-            test_provider_options_omits_unsupported_anthropic_effort;
+          test_case "provider_options omits effort for unknown model" `Quick
+            test_provider_options_omits_effort_for_unknown_model;
+          test_case "provider_options turns effort into a manual budget" `Quick
+            test_provider_options_effort_becomes_manual_budget;
+          test_case "default agent configs think at xhigh" `Quick test_default_agent_configs_think_at_xhigh;
           test_case "provider_options omits thinking for custom model" `Quick
             test_provider_options_omits_thinking_for_custom_model;
           test_case "provider_options reach Anthropic fetch" `Quick test_provider_options_reach_anthropic_fetch;
@@ -10555,8 +10573,6 @@ let () =
             test_provider_options_carries_openrouter_medium_effort;
           test_case "provider_options clamps budget to 1024 minimum" `Quick test_provider_options_clamps_below_minimum;
           test_case "OpenRouter budgets match Anthropic effort" `Quick test_openrouter_budgets_match_anthropic_effort;
-          test_case "general review agent_config enables thinking" `Quick
-            test_general_review_agent_config_enables_thinking;
         ] );
       ( "telemetry",
         [

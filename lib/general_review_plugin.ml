@@ -11,19 +11,15 @@ let record_prevalidation recorder evidence =
   | Some record -> record evidence
   | None -> ()
 
-(* Sized for a single-shot multi-finding review; tune here without touching
-   call sites. *)
-let general_review_thinking_budget = 4096
-
-let build_agent_config ~system_prompt : Agent_runner.agent_config =
+let build_agent_config ~effort ~system_prompt : Agent_runner.agent_config =
   {
     name = "general_review";
     system_prompt;
     model_tier = Standard;
     output_schema = Review_types.review_output_jsonschema;
     max_steps = 1;
-    thinking_budget = Some general_review_thinking_budget;
-    effort = None;
+    thinking_budget = None;
+    effort;
   }
 
 type review_outcome =
@@ -134,9 +130,10 @@ module Make (AI : Api.Agent_runner) = struct
         in
         collect 0 [] candidate_findings)
 
-  let run_validator ~ctx ~repo_url ~diff_text ~candidate_findings ?debug_dir ?log_context ?record_prevalidation:recorder
-    () =
+  let run_validator ~ctx ~repo_url ~effort ~diff_text ~candidate_findings ?debug_dir ?log_context
+    ?record_prevalidation:recorder () =
     let log_prefix = log_context_prefix log_context in
+    let validator_config = General_validator_agent.config ~effort in
     let candidate_json = List.map Review_types.finding_to_json candidate_findings in
     let record_call ~costs verdicts =
       record_prevalidation recorder
@@ -148,8 +145,8 @@ module Make (AI : Api.Agent_runner) = struct
     | _ :: _ ->
       let input = General_validator_agent.build_input ~diff_text ~candidate_findings () in
       let%lwt result =
-        run_agent ~config:General_validator_agent.config (fun () ->
-          AI.run ~ctx ~repo_url ?debug_dir ?log_context ~config:General_validator_agent.config ~input ())
+        run_agent ~config:validator_config (fun () ->
+          AI.run ~ctx ~repo_url ?debug_dir ?log_context ~config:validator_config ~input ())
       in
       (match result with
       | Error msg ->
@@ -192,8 +189,8 @@ module Make (AI : Api.Agent_runner) = struct
      the (unchanged) general validator, and fold its verdicts back in.
      [prior_costs] are prepended so the caller's upstream costs (the review or
      scout+deep costs) lead the returned list. *)
-  let validate_review ~ctx ~repo_url ~security_covered_elsewhere ~diff_text ~(review : Review_types.review_output)
-    ~prior_costs ?debug_dir ?log_context ?record_prevalidation:recorder () =
+  let validate_review ~ctx ~repo_url ~validator_effort ~security_covered_elsewhere ~diff_text
+    ~(review : Review_types.review_output) ~prior_costs ?debug_dir ?log_context ?record_prevalidation:recorder () =
     let log_prefix = log_context_prefix log_context in
     let counts = Hashtbl.create 8 in
     List.iter
@@ -214,8 +211,8 @@ module Make (AI : Api.Agent_runner) = struct
     record_prevalidation recorder
       (Prevalidation.snapshot ~plugin:name ~candidates:(List.map Review_types.finding_to_json candidates));
     let%lwt confirmed, validator_costs =
-      run_validator ~ctx ~repo_url ~diff_text ~candidate_findings:candidates ?debug_dir ?log_context
-        ?record_prevalidation:recorder ()
+      run_validator ~ctx ~repo_url ~effort:validator_effort ~diff_text ~candidate_findings:candidates ?debug_dir
+        ?log_context ?record_prevalidation:recorder ()
     in
     match confirmed with
     | Error reason ->
@@ -236,7 +233,9 @@ module Make (AI : Api.Agent_runner) = struct
     let system = Review_prompt.system_prompt ?override:config.system_prompt_override ~security_covered_elsewhere () in
     let Review_plugin.{ change_title; change_description; file_contents; _ } = metadata in
     let input = Review_prompt.build_user_message ~diff:diff_text ~change_title ~change_description ~file_contents () in
-    let agent_config = build_agent_config ~system_prompt:system in
+    let agent_config =
+      build_agent_config ~effort:config.review_plugins.general.deep_reviewer_effort ~system_prompt:system
+    in
     let%lwt result =
       run_agent ~config:agent_config (fun () ->
         AI.run ~ctx ~repo_url ?model_id:config.model ?debug_dir ?log_context ~config:agent_config ~input ())
@@ -251,15 +250,18 @@ module Make (AI : Api.Agent_runner) = struct
       | exception exn ->
         Lwt.return (Failed (Printf.sprintf "failed to parse general review output: %s" (Exn.str exn)), [ cost ])
       | review ->
-        validate_review ~ctx ~repo_url ~security_covered_elsewhere ~diff_text ~review ~prior_costs:[ cost ] ?debug_dir
-          ?log_context ?record_prevalidation ())
+        validate_review ~ctx ~repo_url ~validator_effort:config.review_plugins.general.validator_effort
+          ~security_covered_elsewhere ~diff_text ~review ~prior_costs:[ cost ] ?debug_dir ?log_context
+          ?record_prevalidation ())
 
   (* Scout stage: emit capped investigation leads.  No [model_id] override —
      the scout always follows its configured tier. *)
   let run_scout ~ctx ~repo_url ~(general_cfg : Config_types.general_plugin_config) ~security_covered_elsewhere
     ~diff_text ~change_title ~change_description ?debug_dir ?log_context () =
     let config =
-      General_scout_agent.config ~model_tier:(agent_model_tier general_cfg.scout_model_tier) ~security_covered_elsewhere
+      General_scout_agent.config
+        ~model_tier:(agent_model_tier general_cfg.scout_model_tier)
+        ~effort:general_cfg.scout_effort ~security_covered_elsewhere
     in
     let input = General_scout_agent.build_input ~diff_text ~change_title ~change_description () in
     let%lwt result = run_agent ~config (fun () -> AI.run ~ctx ~repo_url ?debug_dir ?log_context ~config ~input ()) in
@@ -280,7 +282,7 @@ module Make (AI : Api.Agent_runner) = struct
     let agent_config =
       General_deep_reviewer_agent.config
         ~model_tier:(agent_model_tier general_cfg.deep_reviewer_model_tier)
-        ~system_prompt_override:config.system_prompt_override
+        ~effort:general_cfg.deep_reviewer_effort ~system_prompt_override:config.system_prompt_override
     in
     let input =
       General_deep_reviewer_agent.build_input ~leads ~diff_text ~change_title ~change_description ~file_contents ()
@@ -329,8 +331,8 @@ module Make (AI : Api.Agent_runner) = struct
         (match deep_result with
         | Error msg -> Lwt.return (Failed msg, scout_costs @ deep_costs)
         | Ok review ->
-          validate_review ~ctx ~repo_url ~security_covered_elsewhere ~diff_text ~review
-            ~prior_costs:(scout_costs @ deep_costs) ?debug_dir ?log_context ?record_prevalidation ()))
+          validate_review ~ctx ~repo_url ~validator_effort:general_cfg.validator_effort ~security_covered_elsewhere
+            ~diff_text ~review ~prior_costs:(scout_costs @ deep_costs) ?debug_dir ?log_context ?record_prevalidation ()))
 
   let run_review ~ctx ~repo_url ~(config : Config_types.config) ~diff_text ~metadata ?debug_dir ?log_context
     ?record_prevalidation () =

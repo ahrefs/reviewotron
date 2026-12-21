@@ -83,6 +83,9 @@ type general_plugin_config = {
   scout_model_tier : model_tier;
   deep_reviewer_model_tier : model_tier;
   max_leads : int;
+  scout_effort : Effort.t option;
+  deep_reviewer_effort : Effort.t option;
+  validator_effort : Effort.t option;
 }
 
 val general_plugin_config_to_json : general_plugin_config -> Yojson.Basic.t
@@ -98,6 +101,7 @@ type security_plugin_config = {
   analysis_model_tier : model_tier;
   analysis_effort : Effort.t option;
   validator_model_tier : model_tier;
+  validator_effort : Effort.t option;
   confidence_threshold : confidence;
   decision_triage : decision_triage_mode option;
     (** [None] follows the provider default; see {!Decision_client.triage_mode}. *)

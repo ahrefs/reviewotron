@@ -7,7 +7,7 @@
 
 (** Build the general review agent's configuration.  Exposed so the
     Anthropic extended-thinking wiring is unit-testable. *)
-val build_agent_config : system_prompt:string -> Agent_runner.agent_config
+val build_agent_config : effort:Config_types.Effort.t option -> system_prompt:string -> Agent_runner.agent_config
 
 (** Outcome of the general-review pipeline.
 

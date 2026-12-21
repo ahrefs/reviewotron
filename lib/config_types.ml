@@ -181,6 +181,14 @@ module Effort = struct
     string_enum_jsonschema ~enum:[ "low"; "medium"; "high"; "xhigh" ] ~description:"Reasoning effort level."
 end
 
+module Effort_setting = struct
+  type t = Effort.t option
+
+  let to_json = option_to_json Effort.to_json
+  let of_json = option_of_json Effort.of_json
+  let t_jsonschema = option_jsonschema Effort.t_jsonschema
+end
+
 (** Configuration for the general review plugin.
 
     The raw [@@deriving json] codec lives inside {!General_plugin_config_codec}
@@ -208,6 +216,19 @@ module General_plugin_config_codec = struct
        [@default Strong] [@jsonschema.description "Model tier for the general deep-reviewer agent."]
     max_leads : int;
        [@default 10] [@jsonschema.description "Maximum investigation leads passed from the scout to the deep reviewer."]
+    scout_effort : Effort_setting.t;
+       [@default Some Effort.Xhigh]
+       [@jsonschema.description
+         "Reasoning effort for the general scout. Defaults to xhigh; set null to keep the provider default."]
+    deep_reviewer_effort : Effort_setting.t;
+       [@default Some Effort.Xhigh]
+       [@jsonschema.description
+         "Reasoning effort for the general deep reviewer, and for the single-pass review when the scout is off. \
+          Defaults to xhigh; set null to keep the provider default."]
+    validator_effort : Effort_setting.t;
+       [@default Some Effort.Xhigh]
+       [@jsonschema.description
+         "Reasoning effort for the general validator. Defaults to xhigh; set null to keep the provider default."]
   }
   [@@deriving json, jsonschema]
 end
@@ -219,6 +240,9 @@ type general_plugin_config = General_plugin_config_codec.t = {
   scout_model_tier : model_tier;
   deep_reviewer_model_tier : model_tier;
   max_leads : int;
+  scout_effort : Effort_setting.t;
+  deep_reviewer_effort : Effort_setting.t;
+  validator_effort : Effort_setting.t;
 }
 
 let general_plugin_config_to_json = General_plugin_config_codec.to_json
@@ -240,14 +264,6 @@ let general_plugin_config_of_json (json : Yojson.Basic.t) : general_plugin_confi
       (Printf.sprintf "max_leads must be >= 1 (got %d): 0 disables the deep review pass and negatives defeat the cap" n)
   | _ -> cfg
 
-module Effort_setting = struct
-  type t = Effort.t option
-
-  let to_json = option_to_json Effort.to_json
-  let of_json = option_of_json Effort.of_json
-  let t_jsonschema = option_jsonschema Effort.t_jsonschema
-end
-
 (** Configuration for the security review plugin. *)
 type security_plugin_config = {
   enabled : bool;
@@ -263,11 +279,15 @@ type security_plugin_config = {
   analysis_model_tier : model_tier;
      [@default Standard] [@jsonschema.description "Model tier for per-class analysis agents."]
   analysis_effort : Effort_setting.t;
-     [@default Some Effort.Medium]
+     [@default Some Effort.Xhigh]
      [@jsonschema.description
-       "Reasoning effort for per-class analysis agents. Defaults to medium; set null to keep the provider default."]
+       "Reasoning effort for per-class analysis agents. Defaults to xhigh; set null to keep the provider default."]
   validator_model_tier : model_tier;
      [@default Standard] [@jsonschema.description "Model tier for the adversarial validator."]
+  validator_effort : Effort_setting.t;
+     [@default Some Effort.Xhigh]
+     [@jsonschema.description
+       "Reasoning effort for the adversarial validator. Defaults to xhigh; set null to keep the provider default."]
   confidence_threshold : confidence;
      [@default Medium] [@jsonschema.description "Minimum triage confidence to trigger analysis."]
   decision_triage : decision_triage_mode option;
@@ -323,6 +343,9 @@ let default_general_plugin_config =
     scout_model_tier = Standard;
     deep_reviewer_model_tier = Strong;
     max_leads = 10;
+    scout_effort = Some Effort.Xhigh;
+    deep_reviewer_effort = Some Effort.Xhigh;
+    validator_effort = Some Effort.Xhigh;
   }
 
 let default_security_plugin_config =
@@ -332,8 +355,9 @@ let default_security_plugin_config =
     always_analyze_vuln_classes = [];
     triage_model_tier = Fast;
     analysis_model_tier = Standard;
-    analysis_effort = Some Effort.Medium;
+    analysis_effort = Some Effort.Xhigh;
     validator_model_tier = Standard;
+    validator_effort = Some Effort.Xhigh;
     confidence_threshold = Medium;
     decision_triage = None;
     decision_triage_threshold = None;

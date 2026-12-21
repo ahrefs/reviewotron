@@ -153,7 +153,7 @@ let format_finding buf ~index (f : Security_types.candidate_finding) =
     f.source.path f.source.line f.sink.path f.sink.line;
   Buffer.add_char buf '\n'
 
-let config ~model_tier : Agent_runner.agent_config =
+let config ~model_tier ~effort : Agent_runner.agent_config =
   {
     name = "security_validator";
     system_prompt;
@@ -161,7 +161,7 @@ let config ~model_tier : Agent_runner.agent_config =
     output_schema = Security_types.validator_output_jsonschema;
     max_steps = 12;
     thinking_budget = None;
-    effort = None;
+    effort;
   }
 
 let build_input ~diff_text ~candidate_findings ~max_steps () =

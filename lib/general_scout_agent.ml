@@ -111,19 +111,15 @@ no markdown fences, no prose.|}
     (security_section ~security_covered_elsewhere)
     (security_category ~security_covered_elsewhere)
 
-(* Sized for a single-shot scout that emits a small list of leads with a
-   private reasoning channel; tune here without touching call sites. *)
-let scout_thinking_budget = 2048
-
-let config ~model_tier ~security_covered_elsewhere : Agent_runner.agent_config =
+let config ~model_tier ~effort ~security_covered_elsewhere : Agent_runner.agent_config =
   {
     name = "general_scout";
     system_prompt = build_system_prompt ~security_covered_elsewhere;
     model_tier;
     output_schema = Review_types.scout_output_jsonschema;
     max_steps = 1;
-    thinking_budget = Some scout_thinking_budget;
-    effort = None;
+    thinking_budget = None;
+    effort;
   }
 
 let build_input ~diff_text ~change_title ~change_description () =
