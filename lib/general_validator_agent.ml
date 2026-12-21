@@ -60,7 +60,7 @@ Do not silently drop candidates. Do not add new findings.
 
 Your final response must be a single JSON object matching the schema. Do not wrap it in markdown code fences, and do not include any prose before or after it.|}
 
-let config : Agent_runner.agent_config =
+let config ~effort : Agent_runner.agent_config =
   {
     name = "general_validator";
     system_prompt;
@@ -68,7 +68,7 @@ let config : Agent_runner.agent_config =
     output_schema = Review_types.validator_output_jsonschema;
     max_steps = 1;
     thinking_budget = None;
-    effort = None;
+    effort;
   }
 
 let confidence_name = Review_types.confidence_to_string

@@ -55,21 +55,15 @@ prose outside the JSON.|}
 
 let system_prompt = String.concat "\n\n" [ review_method; Comment_style.prompt_fragment; output_section ]
 
-(* Sized for a single-shot batched verification with a private reasoning
-   channel.  Independent of [General_review_plugin.general_review_thinking_budget]
-   (the legacy single-pass path keeps its own copy); the two happen to share the
-   value 4096 today but are tuned separately. *)
-let deep_reviewer_thinking_budget = 4096
-
-let config ~model_tier ~system_prompt_override : Agent_runner.agent_config =
+let config ~model_tier ~effort ~system_prompt_override : Agent_runner.agent_config =
   {
     name = "general_deep_review";
     system_prompt = CCOption.get_or ~default:system_prompt system_prompt_override;
     model_tier;
     output_schema = Review_types.review_output_jsonschema;
     max_steps = 1;
-    thinking_budget = Some deep_reviewer_thinking_budget;
-    effort = None;
+    thinking_budget = None;
+    effort;
   }
 
 let confidence_name = Review_types.confidence_to_string

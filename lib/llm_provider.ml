@@ -176,13 +176,25 @@ let anthropic_effort = function
   | High -> High
   | Xhigh -> Xhigh
 
+let manual_thinking_options budget_tokens =
+  anthropic_options
+    (Ai_provider_anthropic.Thinking.Enabled
+       { budget_tokens = Ai_provider_anthropic.Thinking.budget_exn budget_tokens; display = None })
+
+let budget_for_effort = function
+  | Config_types.Effort.Low -> 2048
+  | Medium -> 4096
+  | High -> 8192
+  | Xhigh -> 16384
+
 let effort_options provider ~model_id ~effort =
   match provider with
   | Anthropic ->
-    let effort = anthropic_effort effort in
+    let native = anthropic_effort effort in
     (match anthropic_thinking_capabilities model_id with
-    | Some { adaptive = true; effort_levels; _ } when List.mem effort effort_levels ->
-      anthropic_options ~effort (Ai_provider_anthropic.Thinking.Adaptive { display = None })
+    | Some { adaptive = true; effort_levels; _ } when List.mem native effort_levels ->
+      anthropic_options ~effort:native (Ai_provider_anthropic.Thinking.Adaptive { display = None })
+    | Some { manual = true; _ } -> manual_thinking_options (budget_for_effort effort)
     | Some { adaptive = true; _ } | Some { adaptive = false; _ } | None -> Ai_provider.Provider_options.empty)
   | Openrouter ->
     let reasoning : Ai_provider_openrouter.Openrouter_options.reasoning_config =
@@ -195,9 +207,7 @@ let effort_options provider ~model_id ~effort =
    budget: direct Anthropic rejects manual [budget_tokens] with a 400, and
    OpenRouter drops [reasoning.max_tokens] for those models, leaving the model's
    default effort.  The SDK is explicit that no faithful budget-to-effort
-   conversion exists, so translate the two budgets the general-review agents
-   actually use: the scout's 2048 and the 4096 shared by the general review and
-   deep reviewer. *)
+   conversion exists, so map a budget to the nearer of the two lowest levels. *)
 let effort_for_budget budget_tokens =
   match budget_tokens <= 2048 with
   | true -> Config_types.Effort.Low
@@ -209,10 +219,7 @@ let thinking_options provider ~model_id ~budget_tokens =
   match provider with
   | Anthropic ->
     (match anthropic_thinking_capabilities model_id with
-    | Some { manual = true; _ } ->
-      anthropic_options
-        (Ai_provider_anthropic.Thinking.Enabled
-           { budget_tokens = Ai_provider_anthropic.Thinking.budget_exn budget_tokens; display = None })
+    | Some { manual = true; _ } -> manual_thinking_options budget_tokens
     | Some { manual = false; adaptive = true; effort_levels; _ } ->
       let effort = anthropic_effort (effort_for_budget budget_tokens) in
       let thinking = Ai_provider_anthropic.Thinking.Adaptive { display = None } in

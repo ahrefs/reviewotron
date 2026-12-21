@@ -27,14 +27,15 @@ type agent_config = {
         reasoning channel that does not leak into structured output.  [None]
         leaves the provider default untouched on both backends.
 
-        OpenRouter sends the budget verbatim. Direct Anthropic honors it as a
-        manual budget on catalog-known models that accept one, and translates it
-        to the nearest adaptive effort level on adaptive-only models, which
-        reject manual budgets. Sub-1024 values are clamped to the Anthropic
+        OpenRouter sends it as the nearest reasoning effort. Direct Anthropic
+        honors it as a manual budget on catalog-known models that accept one, and
+        translates it to the nearest adaptive effort level on adaptive-only
+        models, which reject manual budgets. Sub-1024 values are clamped to the Anthropic
         minimum. *)
   effort : Config_types.Effort.t option;
     (** Reasoning effort. Direct Anthropic emits native effort with adaptive
-        thinking when the SDK catalog supports the requested level; unsupported
+        thinking when the SDK catalog supports the requested level, and a
+        matching manual budget on models that take only budgets; unsupported
         semantics are omitted with a warning. OpenRouter uses its reasoning
         effort encoding. Mutually exclusive with [thinking_budget]. *)
 }

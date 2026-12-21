@@ -18,7 +18,7 @@
     The returned config has [max_steps = 12] to allow spot-checking
     evidence via [get_file_content].  Sized for validator runs that carry
     ~10 candidate findings spanning several files. *)
-val config : model_tier:Agent_runner.model_tier -> Agent_runner.agent_config
+val config : model_tier:Agent_runner.model_tier -> effort:Config_types.Effort.t option -> Agent_runner.agent_config
 
 (** Build the user message for the validator agent.
 

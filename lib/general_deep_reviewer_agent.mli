@@ -7,7 +7,11 @@
     [Review_types.review_output] as the legacy single-pass review, so the
     downstream candidate filter and validator are unchanged. *)
 
-val config : model_tier:Agent_runner.model_tier -> system_prompt_override:string option -> Agent_runner.agent_config
+val config :
+  model_tier:Agent_runner.model_tier ->
+  effort:Config_types.Effort.t option ->
+  system_prompt_override:string option ->
+  Agent_runner.agent_config
 
 (** Build the deep reviewer's user message: formatted leads, then change
     metadata, then contents of ONLY the files referenced by leads (drawn

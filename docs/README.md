@@ -510,7 +510,14 @@ version control. Webhook/server commands do not read the user-global files.
     "decision_suggestion_guard_threshold": null,
     "general": {
       "enabled": true,
-      "system_prompt_override": null
+      "system_prompt_override": null,
+      "scout_enabled": true,
+      "scout_model_tier": "standard",
+      "deep_reviewer_model_tier": "strong",
+      "max_leads": 10,
+      "scout_effort": "xhigh",
+      "deep_reviewer_effort": "xhigh",
+      "validator_effort": "xhigh"
     },
     "security": {
       "enabled": false,
@@ -518,8 +525,9 @@ version control. Webhook/server commands do not read the user-global files.
       "always_analyze_vuln_classes": [],
       "triage_model_tier": "fast",
       "analysis_model_tier": "standard",
-      "analysis_effort": "medium",
+      "analysis_effort": "xhigh",
       "validator_model_tier": "standard",
+      "validator_effort": "xhigh",
       "confidence_threshold": "medium",
       "decision_triage": null,
       "decision_triage_threshold": null,
@@ -582,6 +590,13 @@ generated-file header markers. Broad folders such as `generated/`, `dist/`,
 |-------|---------|-------------|
 | `enabled` | `true` | Enable/disable the general code review. |
 | `system_prompt_override` | `null` | Override the general review prompt (plugin-level). |
+| `scout_enabled` | `true` | Run the scout and deep-reviewer pipeline. `false` falls back to the legacy single-pass review. |
+| `scout_model_tier` | `"standard"` | Model tier for the scout. |
+| `deep_reviewer_model_tier` | `"strong"` | Model tier for the deep reviewer. |
+| `max_leads` | `10` | Maximum leads the scout passes to the deep reviewer. Must be at least 1. |
+| `scout_effort` | `"xhigh"` | Reasoning effort for the scout: `"low"`, `"medium"`, `"high"`, or `"xhigh"`. Claude 5.5 rarely thinks on review prompts below `xhigh`. `null` keeps the provider default. |
+| `deep_reviewer_effort` | `"xhigh"` | Reasoning effort for the deep reviewer, and for the single-pass review when `scout_enabled` is `false`. `null` keeps the provider default. |
+| `validator_effort` | `"xhigh"` | Reasoning effort for the general validator. `null` keeps the provider default. |
 
 #### Security Plugin
 
@@ -592,8 +607,9 @@ generated-file header markers. Broad folders such as `generated/`, `dist/`,
 | `always_analyze_vuln_classes` | `[]` | Vulnerability classes that bypass `confidence_threshold`. Classes listed here are implicitly enabled even if absent from `vuln_classes`. Use sparingly for high-risk repos or temporarily while tuning recall. |
 | `triage_model_tier` | `"fast"` | Model tier for the triage agent. |
 | `analysis_model_tier` | `"standard"` | Model tier for per-class analysis agents. |
-| `analysis_effort` | `"medium"` | Analysis effort: `"low"`, `"medium"`, `"high"`, or `"xhigh"`. OpenRouter sends it as reasoning effort; direct Anthropic sends native effort with adaptive thinking where the model supports that level. Set to `null` for the provider default. |
+| `analysis_effort` | `"xhigh"` | Analysis effort: `"low"`, `"medium"`, `"high"`, or `"xhigh"`. OpenRouter sends it as reasoning effort; direct Anthropic sends native effort with adaptive thinking where the model supports that level, and a matching thinking budget on models that take only budgets. Set to `null` for the provider default. |
 | `validator_model_tier` | `"standard"` | Model tier for the adversarial validator. |
+| `validator_effort` | `"xhigh"` | Reasoning effort for the adversarial validator. `null` keeps the provider default. |
 | `confidence_threshold` | `"medium"` | Minimum triage confidence to trigger analysis for enabled classes. `"high"` = only high-confidence signals. `"medium"` = high + medium. `"low"` = all signals. |
 | `decision_triage` | `null` | How the decision model takes part in security triage. `null` means `"gate"` for OpenRouter reviews and `"off"` otherwise. `"route"` replaces the generative triage call; if the key is absent, the service fails, or any file is not evaluated, Reviewotron falls back to the primary triage agent. `"gate"` runs normal triage, then requires independent decision-model support before launching each per-class analysis agent; errors and incomplete evaluations fail open. |
 | `decision_triage_threshold` | `null` | Minimum Noul probability for the active `decision_triage` mode, from 0 to 1. `null` uses the model's calibrated value for that mode. |

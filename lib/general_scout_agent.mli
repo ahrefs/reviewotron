@@ -8,7 +8,11 @@
 
 (** Agent configuration for the scout.  [model_tier] comes from
     [general_plugin_config.scout_model_tier]. *)
-val config : model_tier:Agent_runner.model_tier -> security_covered_elsewhere:bool -> Agent_runner.agent_config
+val config :
+  model_tier:Agent_runner.model_tier ->
+  effort:Config_types.Effort.t option ->
+  security_covered_elsewhere:bool ->
+  Agent_runner.agent_config
 
 (** Build the scout's user message from the annotated diff and change
     metadata.  File contents are deliberately excluded — the scout notices,

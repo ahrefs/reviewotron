@@ -1674,7 +1674,7 @@ module Make (AI : Api.Agent_runner) = struct
     ~artifacts ?debug_dir ?log_context ?record_prevalidation () =
     let log_prefix = log_context_prefix log_context in
     let model_tier = agent_model_tier security_config.Config_types.validator_model_tier in
-    let agent_config = Validator_agent.config ~model_tier in
+    let agent_config = Validator_agent.config ~model_tier ~effort:security_config.Config_types.validator_effort in
     let source_constraint_decision =
       match Decision_client.enabled decision security_config.Config_types.decision_validator_cascade_enabled with
       | false -> None
